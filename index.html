@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>부산자동차마이스터고 보건 수업 - 4D 입체 심장 시뮬레이터</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js 3D 그래픽 라이브러리 로드 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js 4D 심장 박동 사운드 효과 라이브러리 로드 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Pretendard 폰트 로드 -->
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    <style>
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            user-select: none;
+            background-color: #0f172a;
+        }
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        .ui-layer {
+            position: relative;
+            z-index: 10;
+        }
+        .pointer-auto {
+            pointer-events: auto;
+        }
+        @keyframes screen-shake {
+            0%, 100% { transform: translate(0, 0); }
+            25% { transform: translate(-4px, 3px); }
+            50% { transform: translate(4px, -3px); }
+            75% { transform: translate(-3px, -2px); }
+        }
+        .shake-effect {
+            animation: screen-shake 0.3s ease-in-out;
+        }
+    </style>
+</head>
+<body id="app-body" class="w-screen h-screen flex flex-col justify-between text-slate-800 overflow-hidden">
+
+    <!-- 상단 헤더 & 4D 심박 상태/학습 모드 컨트롤 -->
+    <header class="ui-layer w-full shrink-0 p-2.5 sm:p-3.5 bg-slate-900/95 border-b border-slate-800 flex flex-col lg:flex-row items-center justify-between gap-2">
+        <!-- 학교 및 수업 타이틀 -->
+        <div class="pointer-auto bg-white/95 backdrop-blur-md shadow-md rounded-2xl px-3.5 py-2 border border-slate-200 flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-600 to-red-700 text-white flex items-center justify-center font-black text-lg shadow-inner">
+                🫀
+            </div>
+            <div>
+                <div class="text-[11px] font-bold text-rose-600 tracking-wide">부산자동차마이스터고등학교 1학년 보건 수업</div>
+                <h1 class="text-sm sm:text-base font-extrabold text-slate-800">4D 입체 심장 해부학 & 혈액순환 시뮬레이터</h1>
+            </div>
+        </div>
+
+        <!-- 4D 기능 & 학습 모드 전환 바 -->
+        <div class="pointer-auto flex flex-wrap items-center justify-center gap-2">
+            <!-- 4D 사운드 & 내부 투시(X-Ray) 토글 -->
+            <div class="bg-white/95 backdrop-blur-md shadow-md rounded-2xl p-1 border border-slate-200 flex gap-1">
+                <button id="btn-sound" onclick="toggleSound()" class="px-3 py-1.5 rounded-xl font-bold text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 transition-all flex items-center gap-1.5">
+                    <span id="sound-icon">🔊</span> <span id="sound-text">심장음 ON</span>
+                </button>
+                <button id="btn-xray" onclick="toggleXray()" class="px-3 py-1.5 rounded-xl font-bold text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 transition-all flex items-center gap-1.5">
+                    <span id="xray-icon">🔬</span> <span id="xray-text">내부 투시 OFF</span>
+                </button>
+            </div>
+
+            <!-- 학습 모드 전환 버튼 -->
+            <div class="bg-white/95 backdrop-blur-md shadow-md rounded-2xl p-1 border border-slate-200 flex gap-1">
+                <button id="btn-mode-explore" onclick="setMode('explore')" class="px-3.5 py-1.5 rounded-xl font-bold text-xs transition-all bg-rose-600 text-white shadow-md flex items-center gap-1.5">
+                    <span>🔍</span> 모드 1: 심장 구조 탐색
+                </button>
+                <button id="btn-mode-quiz" onclick="setMode('quiz')" class="px-3.5 py-1.5 rounded-xl font-bold text-xs transition-all text-slate-600 hover:bg-slate-100 flex items-center gap-1.5">
+                    <span>🚑</span> 모드 2: 심장·응급처치 퀴즈
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- [위쪽 영역] 3D/4D 입체 심장 전용 뷰포트 (설명창과 절대 겹치지 않는 독립 공간) -->
+    <section id="heart-viewport" class="relative flex-1 w-full min-h-[240px] bg-slate-950 overflow-hidden">
+        <div id="canvas-container"></div>
+        <!-- 캔버스 좌측 상단 조작 안내 뱃지 -->
+        <div class="pointer-events-none absolute top-3 left-3 bg-slate-900/80 backdrop-blur-sm border border-slate-700/80 text-slate-200 text-[11px] font-semibold px-3 py-1.5 rounded-full flex items-center gap-3">
+            <span>🖱️ 드래그: 360° 회전 / 휠: 확대·축소</span>
+            <span class="flex items-center gap-1 text-blue-400"><span class="w-2 h-2 rounded-full bg-blue-500 inline-block"></span>정맥혈</span>
+            <span class="flex items-center gap-1 text-red-400"><span class="w-2 h-2 rounded-full bg-red-500 inline-block"></span>동맥혈</span>
+        </div>
+    </section>
+
+    <!-- [아래쪽 영역] 심전도 + 부위 선택 + 상세 설명/퀴즈 패널 -->
+    <section class="ui-layer w-full shrink-0 bg-slate-900 border-t-2 border-slate-700 p-2.5 sm:p-3.5 max-h-[46vh] overflow-y-auto">
+        <div class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+            
+            <!-- 하단 좌측(5칸): 실시간 심전도(ECG) + 심장 8대 부위 버튼 -->
+            <div class="lg:col-span-5 flex flex-col gap-2.5">
+                <!-- 실시간 심전도(ECG) 모니터 -->
+                <div class="bg-slate-950 border border-slate-800 rounded-2xl p-2.5 text-white">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> 실시간 심전도 (ECG)
+                        </span>
+                        <span id="bpm-display" class="text-xs sm:text-sm font-black text-emerald-400">75 BPM (정상)</span>
+                    </div>
+                    <canvas id="ecg-canvas" class="w-full h-9 bg-slate-900 rounded-lg border border-slate-800 mb-2"></canvas>
+                    
+                    <!-- 심박 상태 전환 버튼 3종 -->
+                    <div class="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
+                        <button id="btn-bpm-rest" onclick="setHeartState('rest')" class="py-1.5 px-1 rounded-xl bg-emerald-600 text-white shadow">
+                            😌 안정 (75)
+                        </button>
+                        <button id="btn-bpm-active" onclick="setHeartState('active')" class="py-1.5 px-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">
+                            🏃 실습 (135)
+                        </button>
+                        <button id="btn-bpm-arrest" onclick="setHeartState('arrest')" class="py-1.5 px-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">
+                            🚨 심정지 (0)
+                        </button>
+                    </div>
+                    <!-- 심정지 상태일 때 CPR 가슴압박 체험 버튼 -->
+                    <button id="btn-cpr-compress" onclick="performCPRCompression()" class="hidden mt-2 w-full py-1.5 rounded-xl bg-red-600 hover:bg-red-500 active:scale-95 text-white font-extrabold text-xs shadow-lg border border-red-300 transition-transform">
+                        💓 가슴압박(CPR) 실시하기 (클릭/스페이스바)
+                    </button>
+                </div>
+
+                <!-- 심장 8대 핵심 부위 선택 버튼 그리드 -->
+                <div class="bg-white rounded-2xl p-2 border border-slate-200">
+                    <div id="part-buttons-grid" class="grid grid-cols-4 gap-1.5">
+                        <!-- JS 동적 생성 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 하단 우측(7칸): 선택된 심장 부위 상세 학습 카드 (모드 1) / 퀴즈 패널 (모드 2) -->
+            <div class="lg:col-span-7 flex">
+                <!-- 상세 학습 카드 (모드 1) -->
+                <div id="info-card" class="w-full bg-white rounded-2xl shadow-lg border-2 border-rose-500 p-3.5 sm:p-4 flex flex-col justify-between">
+                    <div class="flex items-center justify-between border-b border-slate-100 pb-2 mb-2.5">
+                        <div class="flex items-center gap-2.5">
+                            <span id="card-icon" class="text-2xl bg-rose-50 p-1.5 rounded-xl">💪</span>
+                            <div>
+                                <span id="card-category" class="text-[11px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md">동맥혈 · 온몸 순환 펌프</span>
+                                <h2 id="card-title" class="text-base sm:text-lg font-extrabold text-slate-800 mt-0.5">좌심실 (Left Ventricle)</h2>
+                            </div>
+                        </div>
+                        <span class="text-[11px] font-semibold text-slate-400 hidden sm:inline">위쪽 3D 심장 부위를 직접 클릭할 수도 있습니다</span>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs sm:text-sm flex-1">
+                        <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                            <div class="font-bold text-slate-700 mb-1">📌 해부학적 구조 및 역할</div>
+                            <p id="card-usage" class="text-slate-600 leading-relaxed">산소가 풍부한 동맥혈을 대동맥을 통해 온몸으로 강하게 내보내는 심장의 핵심 펌프입니다. 근육 벽이 가장 두껍습니다.</p>
+                        </div>
+                        <div class="bg-rose-50 border border-rose-200 p-3 rounded-xl">
+                            <div class="font-bold text-rose-800 mb-1">🩺 보건·응급 의학 포인트</div>
+                            <p id="card-caution" class="text-rose-700 leading-relaxed">심정지 시 가슴압박(CPR)은 바로 이 심실 부위를 5~6cm 깊이로 압박하여 뇌와 온몸에 혈액을 강제 순환시키는 응급처치입니다.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 심장 구조 & 응급처치 퀴즈 패널 (모드 2) -->
+                <div id="quiz-card" class="hidden w-full bg-white rounded-2xl shadow-lg border-2 border-emerald-500 p-3.5 sm:p-4 flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <span id="quiz-badge" class="text-xs font-extrabold text-white bg-emerald-600 px-3 py-1 rounded-full">문제 1 / 4</span>
+                            <div class="flex gap-1.5">
+                                <button onclick="prevQuiz()" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">◀ 이전</button>
+                                <button onclick="nextQuiz()" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">다음 ▶</button>
+                            </div>
+                        </div>
+                        <h3 id="quiz-title" class="text-base sm:text-lg font-extrabold text-slate-800 mb-1.5">문제 1: 온몸으로 혈액을 내보내는 가장 두꺼운 방은?</h3>
+                        <p id="quiz-desc" class="text-xs sm:text-sm text-slate-600 bg-slate-50 p-2.5 rounded-xl mb-2 leading-relaxed">
+                            폐에서 산소를 받아온 깨끗한 동맥혈을 대동맥으로 강하게 뿜어내어 손끝·발끝까지 혈액을 보내는 심장 부위를 위쪽 3D 모델 또는 좌측 버튼에서 클릭하세요!
+                        </p>
+                    </div>
+                    <div id="quiz-feedback" class="hidden p-2 rounded-xl text-xs sm:text-sm font-bold text-center transition-all"></div>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <script>
+        /**
+         * 1. 심장 해부학 교육 데이터 (부산자동차마이스터고 1학년 보건 수업용)
+         */
+        const HEART_PARTS = [
+            {
+                id: 'lv',
+                name: '좌심실',
+                eng: 'Left Ventricle',
+                category: '동맥혈 · 온몸 순환 펌프',
+                icon: '💪',
+                color: 0xdc2626,
+                usage: '산소가 풍부한 동맥혈을 대동맥을 통해 온몸 전체로 강하게 뿜어내는 방입니다. 높은 압력을 견디기 위해 심장 벽 중 근육이 가장 두껍습니다.',
+                caution: '심폐소생술(CPR) 시 가슴 중앙을 분당 100~120회 속도로 압박하면 좌심실이 눌리며 뇌로 산소 혈액을 공급할 수 있습니다.'
+            },
+            {
+                id: 'la',
+                name: '좌심방',
+                eng: 'Left Atrium',
+                category: '동맥혈 유입구',
+                icon: '🫁',
+                color: 0xef4444,
+                usage: '폐에서 가스 교환을 마치고 산소가 가득해진 신선한 혈액(동맥혈)을 폐정맥을 통해 받아들이는 방입니다.',
+                caution: '좌심방이 수축하면 승모판을 통해 혈액이 아래쪽 좌심실로 이동합니다.'
+            },
+            {
+                id: 'rv',
+                name: '우심실',
+                eng: 'Right Ventricle',
+                category: '정맥혈 · 폐순환 펌프',
+                icon: '🌊',
+                color: 0x2563eb,
+                usage: '온몸을 돌고 온 이산화탄소가 많은 정맥혈을 폐동맥을 통해 양쪽 폐로 보내 산소를 충전하게 하는 방입니다.',
+                caution: '폐로만 혈액을 보내면 되므로 좌심실에 비해 근육 벽 두께가 얇은 편입니다.'
+            },
+            {
+                id: 'ra',
+                name: '우심방',
+                eng: 'Right Atrium',
+                category: '정맥혈 유입구',
+                icon: '🔄',
+                color: 0x3b82f6,
+                usage: '온몸의 세포에 산소를 전달하고 돌아온 정맥혈이 상대정맥과 하대정맥을 거쳐 가장 먼저 도착하는 곳입니다.',
+                caution: '우심방 상단에는 심장 박동의 전기 신호를 만들어내는 동방결절(자연 심박조율기)이 위치합니다.'
+            },
+            {
+                id: 'aorta',
+                name: '대동맥',
+                eng: 'Aorta',
+                category: '인체 최대 동맥 혈관',
+                icon: '🩸',
+                color: 0xb91c1c,
+                usage: '좌심실에서 뿜어져 나온 동맥혈이 온몸으로 퍼져나가는 우리 몸에서 가장 굵고 탄력이 강한 혈관입니다.',
+                caution: '실습 중 날카로운 금속이나 공구에 의해 동맥이 손상되면 선홍색 피가 강하게 분출되므로 즉시 강한 직접 압박 지혈이 필요합니다.'
+            },
+            {
+                id: 'pulmonary',
+                name: '폐동맥',
+                eng: 'Pulmonary Artery',
+                category: '폐순환 혈관',
+                icon: '💨',
+                color: 0x1d4ed8,
+                usage: '우심실에서 나온 정맥혈을 산소 공급을 위해 왼쪽과 오른쪽 폐로 운반하는 혈관입니다.',
+                caution: '이름은 동맥이지만 심장에서 나가는 혈관이라는 뜻이며, 내부에는 산소가 적은 정맥혈이 흐릅니다.'
+            },
+            {
+                id: 'venacava',
+                name: '상대·하대정맥',
+                eng: 'Vena Cava',
+                category: '정맥혈 귀환 통로',
+                icon: '⬇️',
+                color: 0x1e40af,
+                usage: '머리와 팔(상대정맥), 몸통과 다리(하대정맥)를 순환하고 돌아온 정맥혈을 우심방으로 모아주는 큰 정맥입니다.',
+                caution: '혈압이 낮고 판막이 있어 혈액이 거꾸로 흐르는 것을 막아줍니다.'
+            },
+            {
+                id: 'coronary',
+                name: '관상동맥',
+                eng: 'Coronary Artery',
+                category: '심장 근육 영양 혈관',
+                icon: '👑',
+                color: 0xf97316,
+                usage: '왕관처럼 심장 겉면을 감싸며 심장 근육 자체에 산소와 영양분을 공급하는 생명선 혈관입니다.',
+                caution: '관상동맥이 좁아지면 협심증, 완전히 막히면 심근경색이 발생하며 이는 청소년·성인 돌연사의 주요 원인이 됩니다.'
+            }
+        ];
+
+        const QUIZ_QUESTIONS = [
+            {
+                title: '문제 1: 온몸으로 혈액을 내보내는 가장 두꺼운 방은?',
+                desc: '폐에서 산소를 받아온 깨끗한 동맥혈을 대동맥으로 강하게 뿜어내어 손끝·발끝까지 혈액을 보내는 부위를 선택하세요!',
+                answerId: 'lv',
+                hint: '왼쪽 아래에 위치하며 근육 벽이 가장 두꺼운 방입니다.'
+            },
+            {
+                title: '문제 2: 온몸을 돌고 온 정맥혈이 가장 먼저 들어오는 방은?',
+                desc: '상대정맥과 하대정맥을 통해 이산화탄소가 많은 정맥혈이 심장으로 처음 들어오는 오른쪽 위 방을 선택하세요!',
+                answerId: 'ra',
+                hint: '오른쪽(화면 기준 좌측) 상단에 위치한 파란색 계열의 방입니다.'
+            },
+            {
+                title: '문제 3: 심장 근육 자체에 산소와 영양분을 공급하는 혈관은?',
+                desc: '왕관 모양으로 심장 표면을 감싸고 있으며, 이 혈관이 막히면 급성 심근경색이 발생하는 중요한 혈관을 선택하세요!',
+                answerId: 'coronary',
+                hint: '심장 겉면에 주황빛 붉은색으로 뻗어 있는 혈관입니다.'
+            },
+            {
+                title: '문제 4: 좌심실에서 나온 혈액이 온몸으로 가는 가장 굵은 혈관은?',
+                desc: '심장 위쪽에서 아치 형태로 크게 굽어지며 온몸으로 산소 혈액을 보내는 인체 최대의 동맥을 선택하세요!',
+                answerId: 'aorta',
+                hint: '심장 꼭대기에서 지팡이처럼 아치형으로 뻗은 굵은 빨간 혈관입니다.'
+            }
+        ];
+
+        /**
+         * 2. 전역 상태 변수
+         */
+        let currentMode = 'explore';
+        let selectedPartId = 'lv';
+        let currentQuizIdx = 0;
+        let isSoundOn = true;
+        let isXrayOn = false;
+        let heartState = 'rest'; // 'rest' (75) | 'active' (135) | 'arrest' (0)
+        let currentBPM = 75;
+        let cprCompressionAnim = 0;
+
+        // Three.js 변수
+        let scene, camera, renderer, raycaster, mouse;
+        let heartRootGroup, chambersGroup, vesselsGroup, particlesGroup;
+        let partMeshes = {}; // id -> { mesh, baseColor, baseScale }
+        let bloodParticles = []; // 혈액 순환 입자 배열
+        let lastBeatTime = 0;
+        let beatPhase = 0;
+
+        // 카메라 회전 제어
+        let isDragging = false;
+        let prevPointer = { x: 0, y: 0 };
+        let cameraAngleY = 0.25;
+        let cameraPitch = 0.15;
+        let cameraDistance = 8.2;
+
+        // 심전도(ECG) 캔버스 변수
+        let ecgCanvas, ecgCtx, ecgX = 0, ecgPrevY = 28;
+
+        // Tone.js 사운드 인스턴스 캐싱 및 타임스탬프 관리
+        let heartSynth = null;
+        let feedbackSynth = null;
+        let lastAudioTime = 0;
+
+        /**
+         * 3. 4D 심장 박동 사운드 (Tone.js)
+         */
+        function playHeartbeatSound() {
+            if (!isSoundOn || typeof Tone === 'undefined') return;
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start().catch(() => {});
+                    return;
+                }
+                if (!heartSynth) {
+                    heartSynth = new Tone.MembraneSynth({
+                        pitchDecay: 0.04,
+                        octaves: 3,
+                        envelope: { attack: 0.005, decay: 0.15, sustain: 0, release: 0.1 }
+                    }).toDestination();
+                    heartSynth.volume.value = -6;
+                }
+                const now = Math.max(Tone.now(), lastAudioTime + 0.02);
+                lastAudioTime = now + 0.16;
+
+                // "두근" (Lub - Dub) 2연속 저음 박동 (엄격하게 증가하는 시간 지정)
+                heartSynth.triggerAttackRelease('C2', '16n', now);
+                heartSynth.triggerAttackRelease('G1', '16n', now + 0.14);
+            } catch (e) {}
+        }
+
+        function playFeedbackSound(isSuccess) {
+            if (!isSoundOn || typeof Tone === 'undefined') return;
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start().catch(() => {});
+                }
+                if (!feedbackSynth) {
+                    feedbackSynth = new Tone.Synth().toDestination();
+                    feedbackSynth.volume.value = -8;
+                }
+                const now = Math.max(Tone.now(), lastAudioTime + 0.03);
+                lastAudioTime = now + 0.25;
+
+                if (isSuccess) {
+                    feedbackSynth.triggerAttackRelease('C5', '16n', now);
+                    feedbackSynth.triggerAttackRelease('E5', '16n', now + 0.1);
+                    feedbackSynth.triggerAttackRelease('G5', '8n', now + 0.2);
+                } else {
+                    feedbackSynth.triggerAttackRelease('A2', '8n', now);
+                }
+            } catch (e) {}
+        }
+
+        function toggleSound() {
+            isSoundOn = !isSoundOn;
+            if (isSoundOn && typeof Tone !== 'undefined' && Tone.context.state !== 'running') {
+                Tone.start().catch(() => {});
+            }
+            document.getElementById('sound-icon').textContent = isSoundOn ? '🔊' : '🔇';
+            document.getElementById('sound-text').textContent = isSoundOn ? '심장음 ON' : '심장음 OFF';
+        }
+
+        function toggleXray() {
+            isXrayOn = !isXrayOn;
+            document.getElementById('xray-icon').textContent = isXrayOn ? '👁️' : '🔬';
+            document.getElementById('xray-text').textContent = isXrayOn ? '내부 투시 ON' : '내부 투시 OFF';
+
+            Object.values(partMeshes).forEach(entry => {
+                entry.mesh.traverse(child => {
+                    if (child.isMesh && child.material) {
+                        child.material.transparent = isXrayOn;
+                        child.material.opacity = isXrayOn ? 0.36 : 1.0;
+                        child.material.depthWrite = !isXrayOn;
+                    }
+                });
+            });
+        }
+
+        function setHeartState(state) {
+            heartState = state;
+            const btnRest = document.getElementById('btn-bpm-rest');
+            const btnActive = document.getElementById('btn-bpm-active');
+            const btnArrest = document.getElementById('btn-bpm-arrest');
+            const bpmDisplay = document.getElementById('bpm-display');
+            const cprBtn = document.getElementById('btn-cpr-compress');
+
+            const baseClass = 'py-1.5 px-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300';
+            btnRest.className = baseClass;
+            btnActive.className = baseClass;
+            btnArrest.className = baseClass;
+
+            if (state === 'rest') {
+                currentBPM = 75;
+                btnRest.className = 'py-1.5 px-1 rounded-xl bg-emerald-600 text-white shadow';
+                bpmDisplay.textContent = '75 BPM (정상)';
+                bpmDisplay.className = 'text-xs sm:text-sm font-black text-emerald-400';
+                cprBtn.classList.add('hidden');
+            } else if (state === 'active') {
+                currentBPM = 135;
+                btnActive.className = 'py-1.5 px-1 rounded-xl bg-amber-600 text-white shadow';
+                bpmDisplay.textContent = '135 BPM (운동·긴장)';
+                bpmDisplay.className = 'text-xs sm:text-sm font-black text-amber-400';
+                cprBtn.classList.add('hidden');
+            } else {
+                currentBPM = 0;
+                btnArrest.className = 'py-1.5 px-1 rounded-xl bg-rose-600 text-white shadow';
+                bpmDisplay.textContent = '0 BPM (심정지 위급!)';
+                bpmDisplay.className = 'text-xs sm:text-sm font-black text-rose-500 animate-pulse';
+                cprBtn.classList.remove('hidden');
+            }
+        }
+
+        function performCPRCompression() {
+            if (currentBPM !== 0) return;
+            cprCompressionAnim = 1.0;
+            playHeartbeatSound();
+            if (navigator.vibrate) navigator.vibrate([50]);
+            const body = document.getElementById('app-body');
+            body.classList.remove('shake-effect');
+            void body.offsetWidth;
+            body.classList.add('shake-effect');
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && currentBPM === 0) {
+                e.preventDefault();
+                performCPRCompression();
+            }
+        });
+
+        /**
+         * 4. Three.js 3D 씬 및 실제 해부학적 인체 심장 모델 초기화
+         */
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+            const width = container.clientWidth || window.innerWidth;
+            const height = container.clientHeight || (window.innerHeight * 0.5);
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x090d16);
+            scene.fog = new THREE.FogExp2(0x090d16, 0.032);
+
+            camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
+            updateCameraTransform();
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.25;
+            container.appendChild(renderer.domElement);
+
+            // 생체 조직 입체감을 살리는 스튜디오 3점 조명
+            const ambientLight = new THREE.AmbientLight(0xfff1f2, 0.72);
+            scene.add(ambientLight);
+
+            const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+            keyLight.position.set(4, 6, 5);
+            scene.add(keyLight);
+
+            const rimLight = new THREE.DirectionalLight(0xfda4af, 0.75);
+            rimLight.position.set(-5, 3, -4);
+            scene.add(rimLight);
+
+            const bottomFill = new THREE.DirectionalLight(0x93c5fd, 0.35);
+            bottomFill.position.set(0, -5, 3);
+            scene.add(bottomFill);
+
+            // 해부학 받침대 그리드
+            const gridHelper = new THREE.GridHelper(10, 20, 0x334155, 0x1e293b);
+            gridHelper.position.y = -2.1;
+            scene.add(gridHelper);
+
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            buildHeartModel();
+            buildBloodFlowParticles();
+            setupInteractions(renderer.domElement);
+
+            // ECG 캔버스 초기화
+            ecgCanvas = document.getElementById('ecg-canvas');
+            if (ecgCanvas) {
+                ecgCanvas.width = ecgCanvas.clientWidth || 300;
+                ecgCanvas.height = ecgCanvas.clientHeight || 36;
+                ecgCtx = ecgCanvas.getContext('2d');
+                ecgCtx.fillStyle = '#020617';
+                ecgCtx.fillRect(0, 0, ecgCanvas.width, ecgCanvas.height);
+            }
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        // 절차적 생체 근육 섬유질(Myocardium) 텍스처 생성
+        let organicBumpTex = null;
+        function getOrganicTexture() {
+            if (organicBumpTex) return organicBumpTex;
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#808080';
+            ctx.fillRect(0, 0, 256, 256);
+
+            // 심근 섬유 결 및 미세 혈관 굴곡 표현
+            for (let i = 0; i < 420; i++) {
+                const x = Math.random() * 256;
+                const y = Math.random() * 256;
+                const len = 18 + Math.random() * 35;
+                const angle = 0.45 + (Math.random() - 0.5) * 0.35;
+                ctx.strokeStyle = i % 2 === 0 ? 'rgba(215,215,215,0.22)' : 'rgba(55,55,55,0.25)';
+                ctx.lineWidth = 1 + Math.random() * 2.2;
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.quadraticCurveTo(
+                    x + Math.cos(angle) * len * 0.5,
+                    y + Math.sin(angle) * len * 0.5 + 4,
+                    x + Math.cos(angle) * len,
+                    y + Math.sin(angle) * len
+                );
+                ctx.stroke();
+            }
+
+            organicBumpTex = new THREE.CanvasTexture(canvas);
+            organicBumpTex.wrapS = THREE.RepeatWrapping;
+            organicBumpTex.wrapT = THREE.RepeatWrapping;
+            organicBumpTex.repeat.set(3, 3);
+            return organicBumpTex;
+        }
+
+        function createOrganMaterial(colorHex, bumpScale = 0.035) {
+            const tex = getOrganicTexture();
+            return new THREE.MeshPhysicalMaterial({
+                color: colorHex,
+                bumpMap: tex,
+                bumpScale: bumpScale,
+                roughnessMap: tex,
+                roughness: 0.28,
+                metalness: 0.02,
+                clearcoat: 0.72,
+                clearcoatRoughness: 0.16,
+                sheen: new THREE.Color(0xffccd5)
+            });
+        }
+
+        // 해부학적 유기체(심실·심방) 정점 조형 헬퍼
+        function sculptOrganicChamber(geo, options) {
+            const pos = geo.attributes.position;
+            const v = new THREE.Vector3();
+            for (let i = 0; i < pos.count; i++) {
+                v.fromBufferAttribute(pos, i);
+
+                // 심첨부(아래쪽)로 갈수록 뾰족하게 좁아지고 왼쪽 아래로 휘어지는 실제 심실 곡선
+                if (options.taperBottom && v.y < 0) {
+                    const t = Math.min(1, Math.abs(v.y) / options.height);
+                    const factor = 1 - Math.pow(t, 1.45) * 0.58;
+                    v.x *= factor;
+                    v.z *= factor * 0.92;
+                    v.x += Math.pow(t, 1.7) * (options.apexCurveX || 0.38);
+                    v.z += Math.pow(t, 1.5) * 0.12;
+                }
+
+                // 심방 귀(Auricle)의 주름지고 납작한 해부학적 굴곡
+                if (options.auricleWave) {
+                    const wave = Math.sin(v.y * 7.5 + v.x * 4.0) * 0.055;
+                    v.x += wave;
+                    v.z += Math.cos(v.y * 6.0) * 0.045;
+                }
+
+                // 자연스러운 생체 표면 비대칭 요철
+                const organicNoise = (Math.sin(v.x * 4.2 + v.y * 3.1) * Math.cos(v.z * 4.5)) * 0.032;
+                v.multiplyScalar(1 + organicNoise);
+
+                pos.setXYZ(i, v.x, v.y, v.z);
+            }
+            geo.computeVertexNormals();
+            return geo;
+        }
+
+        function buildHeartModel() {
+            heartRootGroup = new THREE.Group();
+            chambersGroup = new THREE.Group();
+            vesselsGroup = new THREE.Group();
+
+            // 실제 인체 심장 색조 (선홍색/검붉은 심근 + 정맥 측 암적색)
+            const lvColor = 0x991b1b;      // 좌심실: 두꺼운 암적색 심근
+            const laColor = 0xb91c1c;      // 좌심방: 산소혈 붉은 심근
+            const rvColor = 0x7f1d1d;      // 우심실: 짙은 적갈색 심근
+            const raColor = 0x6b2138;      // 우심방: 정맥혈이 비치는 자줏빛 암적색
+
+            // 1) 좌심실 (Left Ventricle - 실제 심첨부 Apex를 형성하는 뾰족하고 두꺼운 심근)
+            const lvGeo = new THREE.SphereGeometry(1.12, 48, 48);
+            lvGeo.scale(0.92, 1.52, 0.88);
+            sculptOrganicChamber(lvGeo, { taperBottom: true, height: 1.65, apexCurveX: 0.42 });
+            const lvMesh = new THREE.Mesh(lvGeo, createOrganMaterial(lvColor, 0.045));
+            lvMesh.position.set(0.32, -0.42, 0.02);
+            lvMesh.rotation.z = 0.22;
+            registerPart('lv', lvMesh, lvColor);
+            chambersGroup.add(lvMesh);
+
+            // 2) 좌심방 & 좌심방귀 (Left Atrium & Left Auricle)
+            const laGeo = new THREE.SphereGeometry(0.72, 36, 36);
+            laGeo.scale(1.05, 0.88, 0.95);
+            sculptOrganicChamber(laGeo, { auricleWave: true });
+            const laMesh = new THREE.Mesh(laGeo, createOrganMaterial(laColor, 0.035));
+            laMesh.position.set(0.62, 0.72, -0.18);
+            registerPart('la', laMesh, laColor);
+            chambersGroup.add(laMesh);
+
+            // 3) 우심실 (Right Ventricle - 전면부를 감싸며 좌심실과 심실간고랑을 이루는 구조)
+            const rvGeo = new THREE.SphereGeometry(1.02, 48, 48);
+            rvGeo.scale(0.96, 1.32, 0.86);
+            sculptOrganicChamber(rvGeo, { taperBottom: true, height: 1.35, apexCurveX: 0.34 });
+            const rvMesh = new THREE.Mesh(rvGeo, createOrganMaterial(rvColor, 0.042));
+            rvMesh.position.set(-0.36, -0.32, 0.24);
+            rvMesh.rotation.z = 0.16;
+            registerPart('rv', rvMesh, rvColor);
+            chambersGroup.add(rvMesh);
+
+            // 4) 우심방 & 우심방귀 (Right Atrium & Right Auricle)
+            const raGeo = new THREE.SphereGeometry(0.76, 36, 36);
+            raGeo.scale(0.92, 1.05, 0.94);
+            sculptOrganicChamber(raGeo, { auricleWave: true });
+            const raMesh = new THREE.Mesh(raGeo, createOrganMaterial(raColor, 0.035));
+            raMesh.position.set(-0.76, 0.58, 0.12);
+            registerPart('ra', raMesh, raColor);
+            chambersGroup.add(raMesh);
+
+            // 해부학적 심외막 지방층 (Epicardial Fat - 관상고랑과 심실간고랑을 따라 분포하는 노르스름한 생체 지방 조직)
+            const fatMat = new THREE.MeshPhysicalMaterial({
+                color: 0xeab308,
+                bumpMap: getOrganicTexture(),
+                bumpScale: 0.03,
+                roughness: 0.35,
+                clearcoat: 0.65,
+                transparent: true,
+                opacity: 0.78
+            });
+            const sulcusFatCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-0.75, 0.22, 0.68),
+                new THREE.Vector3(-0.08, 0.28, 0.92),
+                new THREE.Vector3(0.68, 0.26, 0.62)
+            ]);
+            const sulcusFat = new THREE.Mesh(new THREE.TubeGeometry(sulcusFatCurve, 24, 0.11, 12, false), fatMat);
+            const interventricularFatCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-0.05, 0.25, 0.92),
+                new THREE.Vector3(0.12, -0.55, 0.94),
+                new THREE.Vector3(0.45, -1.35, 0.52)
+            ]);
+            const ivFat = new THREE.Mesh(new THREE.TubeGeometry(interventricularFatCurve, 24, 0.09, 12, false), fatMat);
+            chambersGroup.add(sulcusFat, ivFat);
+
+            // 내부 판막 디테일 (승모판·삼첨판 힘줄끈 포함, 투시 모드 시 확인)
+            const valveMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.35 });
+            const mitralValve = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.055, 12, 24), valveMat);
+            mitralValve.position.set(0.48, 0.22, -0.02);
+            mitralValve.rotation.x = Math.PI / 2;
+
+            const tricuspidValve = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.055, 12, 24), valveMat);
+            tricuspidValve.position.set(-0.54, 0.22, 0.12);
+            tricuspidValve.rotation.x = Math.PI / 2;
+            chambersGroup.add(mitralValve, tricuspidValve);
+
+            // 5) 대동맥 아치 (Aorta - 실제 대동맥궁의 비대칭 굽이와 완두동맥·좌총경동맥·좌쇄골하동맥 3분지)
+            const aortaCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.12, 0.45, 0.02),
+                new THREE.Vector3(0.06, 1.48, 0.08),
+                new THREE.Vector3(0.38, 2.02, -0.06),
+                new THREE.Vector3(0.82, 1.78, -0.28),
+                new THREE.Vector3(0.86, 0.35, -0.52)
+            ]);
+            const aortaGeo = new THREE.TubeGeometry(aortaCurve, 40, 0.26, 24, false);
+            const aortaMesh = new THREE.Mesh(aortaGeo, createOrganMaterial(0xb91c1c, 0.025));
+
+            const branchSpecs = [
+                { x: 0.18, y: 2.15, z: 0.02, r: 0.075, h: 0.55, tilt: 0.12 },
+                { x: 0.38, y: 2.24, z: -0.05, r: 0.06, h: 0.58, tilt: -0.04 },
+                { x: 0.56, y: 2.16, z: -0.13, r: 0.06, h: 0.54, tilt: -0.18 }
+            ];
+            branchSpecs.forEach(b => {
+                const branch = new THREE.Mesh(
+                    new THREE.CylinderGeometry(b.r * 0.88, b.r, b.h, 16),
+                    aortaMesh.material
+                );
+                branch.position.set(b.x, b.y, b.z);
+                branch.rotation.z = b.tilt;
+                branch.userData = { partId: 'aorta' };
+                aortaMesh.add(branch);
+            });
+            registerPart('aorta', aortaMesh, 0xb91c1c);
+            vesselsGroup.add(aortaMesh);
+
+            // 6) 폐동맥 줄기 및 좌·우 폐동맥 분지 (Pulmonary Trunk - 대동맥 앞쪽을 비스듬히 감싸며 올라감)
+            const pulmGroup = new THREE.Group();
+            const pulmMat = createOrganMaterial(0x581c87, 0.025); // 산소가 적은 혈액이 흐르는 청자빛 혈관색
+            const pulmTrunkCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-0.28, 0.38, 0.42),
+                new THREE.Vector3(-0.18, 1.15, 0.36),
+                new THREE.Vector3(0.04, 1.48, 0.14)
+            ]);
+            const pulmTrunk = new THREE.Mesh(new THREE.TubeGeometry(pulmTrunkCurve, 28, 0.22, 20, false), pulmMat);
+
+            const leftPulmCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.04, 1.48, 0.14),
+                new THREE.Vector3(0.55, 1.52, 0.02),
+                new THREE.Vector3(1.05, 1.42, -0.12)
+            ]);
+            const rightPulmCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.04, 1.48, 0.14),
+                new THREE.Vector3(-0.48, 1.46, 0.04),
+                new THREE.Vector3(-0.98, 1.38, -0.08)
+            ]);
+            const leftPulm = new THREE.Mesh(new THREE.TubeGeometry(leftPulmCurve, 20, 0.16, 16, false), pulmMat);
+            const rightPulm = new THREE.Mesh(new THREE.TubeGeometry(rightPulmCurve, 20, 0.16, 16, false), pulmMat);
+            leftPulm.userData = { partId: 'pulmonary' };
+            rightPulm.userData = { partId: 'pulmonary' };
+
+            pulmGroup.add(pulmTrunk, leftPulm, rightPulm);
+            registerPart('pulmonary', pulmTrunk, 0x581c87);
+            vesselsGroup.add(pulmGroup);
+
+            // 7) 상대·하대정맥 (Superior & Inferior Vena Cava - 우심방 위·아래로 이어지는 굵은 정맥)
+            const vcMat = createOrganMaterial(0x312e81, 0.025);
+            const svcCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-0.76, 0.75, 0.02),
+                new THREE.Vector3(-0.78, 1.45, -0.04),
+                new THREE.Vector3(-0.75, 2.05, -0.08)
+            ]);
+            const svcMesh = new THREE.Mesh(new THREE.TubeGeometry(svcCurve, 20, 0.21, 18, false), vcMat);
+            const ivcMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 1.1, 18), vcMat);
+            ivcMesh.position.set(-0.72, -0.88, -0.18);
+            ivcMesh.rotation.z = -0.08;
+            ivcMesh.userData = { partId: 'venacava' };
+            svcMesh.add(ivcMesh);
+            registerPart('venacava', svcMesh, 0x312e81);
+            vesselsGroup.add(svcMesh);
+
+            // 8) 관상동맥 & 심장정맥망 (Coronary Arteries & Cardiac Veins - 전하행지·회선지·우관상동맥 세밀 분지)
+            const corMat = createOrganMaterial(0xdc2626, 0.015);
+            const ladCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.06, 0.55, 0.72),
+                new THREE.Vector3(-0.04, 0.15, 0.96),
+                new THREE.Vector3(0.14, -0.62, 0.94),
+                new THREE.Vector3(0.46, -1.42, 0.52)
+            ]);
+            const corMesh = new THREE.Mesh(new THREE.TubeGeometry(ladCurve, 32, 0.048, 12, false), corMat);
+
+            const diagBranch1 = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.02, -0.12, 0.96),
+                new THREE.Vector3(0.48, -0.35, 0.88),
+                new THREE.Vector3(0.85, -0.68, 0.58)
+            ]);
+            const diagBranch2 = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.14, -0.58, 0.93),
+                new THREE.Vector3(0.55, -0.85, 0.76),
+                new THREE.Vector3(0.78, -1.12, 0.45)
+            ]);
+            const rcaCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-0.22, 0.48, 0.74),
+                new THREE.Vector3(-0.72, 0.18, 0.72),
+                new THREE.Vector3(-0.88, -0.32, 0.48),
+                new THREE.Vector3(-0.55, -0.88, 0.45)
+            ]);
+
+            [diagBranch1, diagBranch2, rcaCurve].forEach(curve => {
+                const subMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.034, 10, false), corMat);
+                subMesh.userData = { partId: 'coronary' };
+                corMesh.add(subMesh);
+            });
+
+            // 동반 심장정맥 (푸른빛 미세 혈관)
+            const cardiacVeinMat = createOrganMaterial(0x1e3a8a, 0.01);
+            const veinCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.42, -1.35, 0.56),
+                new THREE.Vector3(0.08, -0.58, 0.96),
+                new THREE.Vector3(-0.09, 0.18, 0.97)
+            ]);
+            const veinMesh = new THREE.Mesh(new THREE.TubeGeometry(veinCurve, 24, 0.028, 10, false), cardiacVeinMat);
+            veinMesh.userData = { partId: 'coronary' };
+            corMesh.add(veinMesh);
+
+            registerPart('coronary', corMesh, 0xdc2626);
+            vesselsGroup.add(corMesh);
+
+            heartRootGroup.add(chambersGroup, vesselsGroup);
+            scene.add(heartRootGroup);
+        }
+
+        function registerPart(id, mesh, baseColor) {
+            mesh.userData = { partId: id };
+            partMeshes[id] = {
+                mesh: mesh,
+                baseColor: baseColor,
+                baseScale: mesh.scale.clone()
+            };
+        }
+
+        /**
+         * 4D 혈액 순환 입자(정맥혈 파랑 / 동맥혈 빨강) 생성
+         */
+        function buildBloodFlowParticles() {
+            particlesGroup = new THREE.Group();
+
+            // 우심방 -> 우심실 -> 폐동맥 (정맥혈 경로)
+            const venousPath = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-0.95, 1.7, -0.15),
+                new THREE.Vector3(-0.82, 0.65, 0.08),
+                new THREE.Vector3(-0.48, -0.35, 0.18),
+                new THREE.Vector3(-0.18, 1.25, 0.32),
+                new THREE.Vector3(0.85, 1.48, 0.12)
+            ]);
+
+            // 좌심방 -> 좌심실 -> 대동맥 (동맥혈 경로)
+            const arterialPath = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.95, 0.9, -0.2),
+                new THREE.Vector3(0.68, 0.72, -0.15),
+                new THREE.Vector3(0.42, -0.45, 0.05),
+                new THREE.Vector3(0.15, 1.55, 0.05),
+                new THREE.Vector3(0.88, 1.75, -0.25),
+                new THREE.Vector3(0.92, 0.6, -0.45)
+            ]);
+
+            const sphereGeo = new THREE.SphereGeometry(0.065, 10, 10);
+            const blueMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+            const redMat = new THREE.MeshBasicMaterial({ color: 0xfca5a5 });
+
+            for (let i = 0; i < 24; i++) {
+                const isVenous = i % 2 === 0;
+                const mesh = new THREE.Mesh(sphereGeo, isVenous ? blueMat : redMat);
+                particlesGroup.add(mesh);
+                bloodParticles.push({
+                    mesh: mesh,
+                    curve: isVenous ? venousPath : arterialPath,
+                    progress: (i / 24)
+                });
+            }
+
+            heartRootGroup.add(particlesGroup);
+        }
+
+        /**
+         * 5. 마우스/터치 360도 회전, 줌, 부위 클릭 인터랙션
+         */
+        function setupInteractions(domElement) {
+            let downPos = { x: 0, y: 0 };
+
+            const onDown = (e) => {
+                isDragging = true;
+                const cx = e.touches ? e.touches[0].clientX : e.clientX;
+                const cy = e.touches ? e.touches[0].clientY : e.clientY;
+                prevPointer = { x: cx, y: cy };
+                downPos = { x: cx, y: cy };
+            };
+
+            const onMove = (e) => {
+                const cx = e.touches ? e.touches[0].clientX : e.clientX;
+                const cy = e.touches ? e.touches[0].clientY : e.clientY;
+                if (isDragging) {
+                    cameraAngleY -= (cx - prevPointer.x) * 0.008;
+                    cameraPitch = Math.max(-0.8, Math.min(0.9, cameraPitch + (cy - prevPointer.y) * 0.007));
+                    prevPointer = { x: cx, y: cy };
+                } else if (!e.touches) {
+                    updateRaycaster(cx, cy);
+                    const hits = raycaster.intersectObjects(heartRootGroup.children, true);
+                    domElement.style.cursor = hits.some(h => h.object.userData.partId) ? 'pointer' : 'grab';
+                }
+            };
+
+            const onUp = (e) => {
+                const cx = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
+                const cy = e.changedTouches ? e.changedTouches[0].clientY : e.clientY;
+                if (Math.hypot(cx - downPos.x, cy - downPos.y) < 8) {
+                    updateRaycaster(cx, cy);
+                    const hits = raycaster.intersectObjects(heartRootGroup.children, true);
+                    for (let h of hits) {
+                        if (h.object.userData && h.object.userData.partId) {
+                            selectPart(h.object.userData.partId);
+                            break;
+                        }
+                    }
+                }
+                isDragging = false;
+            };
+
+            const onWheel = (e) => {
+                e.preventDefault();
+                cameraDistance = Math.max(4.5, Math.min(13, cameraDistance + e.deltaY * 0.006));
+            };
+
+            domElement.addEventListener('mousedown', onDown);
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+            domElement.addEventListener('touchstart', onDown, { passive: true });
+            window.addEventListener('touchmove', onMove, { passive: true });
+            window.addEventListener('touchend', onUp);
+            domElement.addEventListener('wheel', onWheel, { passive: false });
+        }
+
+        function updateRaycaster(cx, cy) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((cx - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((cy - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+        }
+
+        /**
+         * 6. UI 렌더링 및 학습 모드 제어
+         */
+        function renderPartButtons() {
+            const grid = document.getElementById('part-buttons-grid');
+            grid.innerHTML = '';
+            HEART_PARTS.forEach(part => {
+                const btn = document.createElement('button');
+                btn.id = `part-btn-${part.id}`;
+                btn.onclick = () => selectPart(part.id);
+                btn.className = 'flex items-center gap-1.5 p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-400 transition-all text-left';
+                btn.innerHTML = `
+                    <span class="text-base">${part.icon}</span>
+                    <span class="text-[11px] sm:text-xs font-extrabold text-slate-700 truncate">${part.name}</span>
+                `;
+                grid.appendChild(btn);
+            });
+        }
+
+        function selectPart(partId) {
+            selectedPartId = partId;
+            if (navigator.vibrate) navigator.vibrate([30]);
+
+            HEART_PARTS.forEach(p => {
+                const btn = document.getElementById(`part-btn-${p.id}`);
+                if (!btn) return;
+                if (p.id === partId) {
+                    btn.classList.add('bg-rose-600', 'text-white', 'border-rose-600', 'shadow-md');
+                    btn.classList.remove('bg-slate-50', 'text-slate-700');
+                    btn.querySelector('span:last-child').classList.replace('text-slate-700', 'text-white');
+                } else {
+                    btn.classList.remove('bg-rose-600', 'text-white', 'border-rose-600', 'shadow-md');
+                    btn.classList.add('bg-slate-50', 'text-slate-700');
+                    btn.querySelector('span:last-child').classList.replace('text-white', 'text-slate-700');
+                }
+            });
+
+            if (currentMode === 'explore') {
+                const part = HEART_PARTS.find(p => p.id === partId);
+                if (!part) return;
+                document.getElementById('card-icon').textContent = part.icon;
+                document.getElementById('card-category').textContent = part.category;
+                document.getElementById('card-title').textContent = `${part.name} (${part.eng})`;
+                document.getElementById('card-usage').textContent = part.usage;
+                document.getElementById('card-caution').textContent = part.caution;
+                document.getElementById('info-card').classList.remove('hidden');
+            } else {
+                checkQuizAnswer(partId);
+            }
+        }
+
+        function resetSelection() {
+            selectedPartId = null;
+            document.getElementById('info-card').classList.add('hidden');
+        }
+
+        function setMode(mode) {
+            currentMode = mode;
+            const btnExplore = document.getElementById('btn-mode-explore');
+            const btnQuiz = document.getElementById('btn-mode-quiz');
+            const infoCard = document.getElementById('info-card');
+            const quizCard = document.getElementById('quiz-card');
+
+            if (mode === 'explore') {
+                btnExplore.className = 'px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all bg-rose-600 text-white shadow-md flex items-center gap-1.5';
+                btnQuiz.className = 'px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all text-slate-600 hover:bg-slate-100 flex items-center gap-1.5';
+                quizCard.classList.add('hidden');
+                if (selectedPartId) infoCard.classList.remove('hidden');
+            } else {
+                btnQuiz.className = 'px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all bg-emerald-600 text-white shadow-md flex items-center gap-1.5';
+                btnExplore.className = 'px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all text-slate-600 hover:bg-slate-100 flex items-center gap-1.5';
+                infoCard.classList.add('hidden');
+                quizCard.classList.remove('hidden');
+                loadQuiz(currentQuizIdx);
+            }
+        }
+
+        function loadQuiz(index) {
+            currentQuizIdx = (index + QUIZ_QUESTIONS.length) % QUIZ_QUESTIONS.length;
+            const q = QUIZ_QUESTIONS[currentQuizIdx];
+            document.getElementById('quiz-badge').textContent = `문제 ${currentQuizIdx + 1} / ${QUIZ_QUESTIONS.length}`;
+            document.getElementById('quiz-title').textContent = q.title;
+            document.getElementById('quiz-desc').textContent = q.desc;
+            document.getElementById('quiz-feedback').classList.add('hidden');
+        }
+
+        function checkQuizAnswer(partId) {
+            const q = QUIZ_QUESTIONS[currentQuizIdx];
+            const picked = HEART_PARTS.find(p => p.id === partId);
+            const fb = document.getElementById('quiz-feedback');
+            fb.classList.remove('hidden', 'bg-emerald-100', 'text-emerald-800', 'bg-red-100', 'text-red-800');
+
+            if (partId === q.answerId) {
+                playFeedbackSound(true);
+                fb.classList.add('bg-emerald-100', 'text-emerald-800');
+                fb.textContent = `⭕ 정답입니다! [${picked.name}]의 위치를 정확히 찾았습니다!`;
+            } else {
+                playFeedbackSound(false);
+                const body = document.getElementById('app-body');
+                body.classList.remove('shake-effect');
+                void body.offsetWidth;
+                body.classList.add('shake-effect');
+                fb.classList.add('bg-red-100', 'text-red-800');
+                fb.textContent = `❌ '${picked.name}'이(가) 아닙니다. 힌트: ${q.hint}`;
+            }
+        }
+
+        function prevQuiz() { loadQuiz(currentQuizIdx - 1); }
+        function nextQuiz() { loadQuiz(currentQuizIdx + 1); }
+
+        /**
+         * 7. 4D 심장 박동 & 심전도(ECG) 실시간 애니메이션 루프
+         */
+        function updateCameraTransform() {
+            const targetY = 0.05;
+            const dist = cameraDistance * 0.85;
+
+            const x = dist * Math.sin(cameraAngleY) * Math.cos(cameraPitch);
+            const y = targetY + dist * Math.sin(cameraPitch);
+            const z = dist * Math.cos(cameraAngleY) * Math.cos(cameraPitch);
+            camera.position.set(x, y, z);
+            camera.lookAt(0, targetY, 0);
+        }
+
+        function drawECGFrame(pulsePeak) {
+            if (!ecgCtx) return;
+            const w = ecgCanvas.width;
+            const h = ecgCanvas.height;
+            const midY = h / 2 + 4;
+
+            // 앞쪽 영역 지우기
+            ecgCtx.fillStyle = '#020617';
+            ecgCtx.fillRect(ecgX, 0, 14, h);
+
+            let nextY = midY;
+            if (currentBPM === 0) {
+                nextY = midY + (cprCompressionAnim > 0.2 ? -cprCompressionAnim * 18 : 0);
+            } else if (pulsePeak > 0.75) {
+                nextY = midY - (pulsePeak - 0.75) * 95;
+            } else if (pulsePeak > 0.55) {
+                nextY = midY + (pulsePeak - 0.55) * 45;
+            }
+
+            ecgCtx.strokeStyle = currentBPM === 0 ? '#ef4444' : '#10b981';
+            ecgCtx.lineWidth = 2.2;
+            ecgCtx.beginPath();
+            ecgCtx.moveTo(ecgX, ecgPrevY);
+            ecgCtx.lineTo(ecgX + 2.5, nextY);
+            ecgCtx.stroke();
+
+            ecgPrevY = nextY;
+            ecgX += 2.5;
+            if (ecgX >= w) {
+                ecgX = 0;
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const now = performance.now();
+
+            updateCameraTransform();
+
+            // 심박수(BPM)에 따른 주기적 4D 박동 계산
+            let pulse = 0;
+            if (currentBPM > 0) {
+                const beatInterval = 60000 / currentBPM;
+                const elapsed = now - lastBeatTime;
+                if (elapsed >= beatInterval) {
+                    lastBeatTime = now;
+                    playHeartbeatSound();
+                }
+                const norm = (elapsed % beatInterval) / beatInterval;
+                // 빠른 수축 후 완만한 이완 파형
+                pulse = Math.exp(-Math.pow((norm - 0.15) * 9, 2)) + 0.45 * Math.exp(-Math.pow((norm - 0.35) * 11, 2));
+            } else if (cprCompressionAnim > 0) {
+                pulse = cprCompressionAnim;
+                cprCompressionAnim *= 0.86;
+            }
+
+            drawECGFrame(pulse);
+
+            // 심방·심실 수축/이완 및 선택 부위 하이라이트
+            if (heartRootGroup) {
+                const beatScale = 1 + pulse * 0.085;
+                chambersGroup.scale.set(beatScale, 1 + pulse * 0.05, beatScale);
+
+                Object.entries(partMeshes).forEach(([id, entry]) => {
+                    const isSelected = (id === selectedPartId);
+                    if (isSelected) {
+                        entry.mesh.material.emissive.setHex(0x442211);
+                        entry.mesh.material.emissiveIntensity = 0.45 + Math.sin(now * 0.008) * 0.25;
+                    } else {
+                        entry.mesh.material.emissive.setHex(0x000000);
+                    }
+                });
+            }
+
+            // 4D 혈액 순환 입자 이동
+            const flowSpeed = currentBPM > 0 ? (currentBPM / 75) * 0.0055 : 0.0002;
+            bloodParticles.forEach(p => {
+                p.progress = (p.progress + flowSpeed) % 1.0;
+                const pos = p.curve.getPointAt(p.progress);
+                p.mesh.position.copy(pos);
+            });
+
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            if (!container || !renderer || !camera) return;
+            const width = container.clientWidth || window.innerWidth;
+            const height = container.clientHeight || (window.innerHeight * 0.5);
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(width, height);
+        }
+
+        window.onload = function () {
+            renderPartButtons();
+            init3D();
+            selectPart('lv'); // 초기 기본 부위(좌심실) 안내 표시
+            animate();
+        };
+    </script>
+</body>
+</html>
